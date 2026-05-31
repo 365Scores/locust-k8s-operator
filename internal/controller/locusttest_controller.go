@@ -277,6 +277,14 @@ func (r *LocustTestReconciler) handleExternalResourceDeletion(
 	// Try to fetch the resource
 	if err := r.Get(ctx, client.ObjectKey{Name: resourceName, Namespace: lt.Namespace}, obj); err != nil {
 		if apierrors.IsNotFound(err) {
+			// Don't trigger recovery for terminal states - resources may have been cleaned up legitimately
+			if shouldSkipStatusUpdate(lt) {
+				log.V(1).Info(fmt.Sprintf("%s not found but test is in terminal state, skipping recovery", resourceKind),
+					resourceKind, resourceName,
+					"phase", lt.Status.Phase)
+				return false, 0, nil
+			}
+
 			// Resource was externally deleted — transition to Pending for recovery
 			log.Info(fmt.Sprintf("%s externally deleted, transitioning to Pending for recovery", resourceKind),
 				resourceKind, resourceName)
