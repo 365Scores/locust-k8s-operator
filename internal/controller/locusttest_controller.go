@@ -285,6 +285,27 @@ func (r *LocustTestReconciler) handleExternalResourceDeletion(
 				return false, 0, nil
 			}
 
+			// Check if Master Job completed - if so, the test is done and resources were cleaned up legitimately
+			masterJob := &batchv1.Job{}
+			masterJobName := lt.Name + "-master"
+			if err := r.Get(ctx, client.ObjectKey{Name: masterJobName, Namespace: lt.Namespace}, masterJob); err == nil {
+				// Master Job exists - check if it completed
+				for _, cond := range masterJob.Status.Conditions {
+					if cond.Type == batchv1.JobComplete && cond.Status == corev1.ConditionTrue {
+						log.Info(fmt.Sprintf("%s not found but Master Job completed, skipping recovery", resourceKind),
+							resourceKind, resourceName,
+							"masterJob", masterJobName)
+						return false, 0, nil
+					}
+					if cond.Type == batchv1.JobFailed && cond.Status == corev1.ConditionTrue {
+						log.Info(fmt.Sprintf("%s not found but Master Job failed, skipping recovery", resourceKind),
+							resourceKind, resourceName,
+							"masterJob", masterJobName)
+						return false, 0, nil
+					}
+				}
+			}
+
 			// Resource was externally deleted — transition to Pending for recovery
 			log.Info(fmt.Sprintf("%s externally deleted, transitioning to Pending for recovery", resourceKind),
 				resourceKind, resourceName)
