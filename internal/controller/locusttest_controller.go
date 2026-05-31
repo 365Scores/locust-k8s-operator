@@ -286,7 +286,7 @@ func (r *LocustTestReconciler) handleExternalResourceDeletion(
 				return false, 0, nil
 			}
 
-			// Check if Master Job completed - if so, the test is done and resources were cleaned up legitimately
+			// Check if Master Job completed - if so, update status to terminal and skip recovery
 			masterJob := &batchv1.Job{}
 			// Job names have dots replaced with dashes (see resources.NodeName)
 			masterJobName := strings.ReplaceAll(lt.Name, ".", "-") + "-master"
@@ -294,15 +294,37 @@ func (r *LocustTestReconciler) handleExternalResourceDeletion(
 				// Master Job exists - check if it completed
 				for _, cond := range masterJob.Status.Conditions {
 					if cond.Type == batchv1.JobComplete && cond.Status == corev1.ConditionTrue {
-						log.Info(fmt.Sprintf("%s not found but Master Job completed, skipping recovery", resourceKind),
+						log.Info(fmt.Sprintf("%s not found but Master Job completed, updating status to Succeeded", resourceKind),
 							resourceKind, resourceName,
 							"masterJob", masterJobName)
+						// Update status to Succeeded
+						if lt.Status.Phase != locustv2.PhaseSucceeded {
+							lt.Status.Phase = locustv2.PhaseSucceeded
+							lt.Status.ObservedGeneration = lt.Generation
+							r.setReady(lt, true, locustv2.ReasonTestSucceeded, "Test completed successfully")
+							r.setCondition(lt, locustv2.ConditionTypeTestCompleted,
+								metav1.ConditionTrue, locustv2.ReasonTestSucceeded, "Test completed successfully")
+							if err := r.Status().Update(ctx, lt); err != nil {
+								log.Error(err, "Failed to update status to Succeeded")
+							}
+						}
 						return false, 0, nil
 					}
 					if cond.Type == batchv1.JobFailed && cond.Status == corev1.ConditionTrue {
-						log.Info(fmt.Sprintf("%s not found but Master Job failed, skipping recovery", resourceKind),
+						log.Info(fmt.Sprintf("%s not found but Master Job failed, updating status to Failed", resourceKind),
 							resourceKind, resourceName,
 							"masterJob", masterJobName)
+						// Update status to Failed
+						if lt.Status.Phase != locustv2.PhaseFailed {
+							lt.Status.Phase = locustv2.PhaseFailed
+							lt.Status.ObservedGeneration = lt.Generation
+							r.setReady(lt, false, locustv2.ReasonTestFailed, "Test failed")
+							r.setCondition(lt, locustv2.ConditionTypeTestCompleted,
+								metav1.ConditionTrue, locustv2.ReasonTestFailed, "Test failed")
+							if err := r.Status().Update(ctx, lt); err != nil {
+								log.Error(err, "Failed to update status to Failed")
+							}
+						}
 						return false, 0, nil
 					}
 				}
