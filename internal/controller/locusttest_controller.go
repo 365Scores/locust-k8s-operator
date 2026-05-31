@@ -19,6 +19,7 @@ package controller
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
@@ -287,7 +288,8 @@ func (r *LocustTestReconciler) handleExternalResourceDeletion(
 
 			// Check if Master Job completed - if so, the test is done and resources were cleaned up legitimately
 			masterJob := &batchv1.Job{}
-			masterJobName := lt.Name + "-master"
+			// Job names have dots replaced with dashes (see resources.NodeName)
+			masterJobName := strings.ReplaceAll(lt.Name, ".", "-") + "-master"
 			if err := r.Get(ctx, client.ObjectKey{Name: masterJobName, Namespace: lt.Namespace}, masterJob); err == nil {
 				// Master Job exists - check if it completed
 				for _, cond := range masterJob.Status.Conditions {
